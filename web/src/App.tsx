@@ -734,6 +734,7 @@ import {
   invalidateUsageProviders,
   useProviderUsage,
   useUsageFeed,
+  windowAppliesToModel,
   windowModel,
   type ProviderUsage,
   type UsageWindow,
@@ -10682,6 +10683,8 @@ function activityRingOrder(windows: UsageWindow[]): UsageWindow[] {
   const rank = (label: string) => {
     const l = label.toLowerCase();
     if (windowModel(label)) return 3; // per-model allowance goes last
+    // Antigravity: the Gemini pool first, the Claude/GPT pool after it.
+    if (!windowAppliesToModel(label)) return l.includes("week") ? 4 : 5;
     if (l.includes("week") || l.includes("7 day")) return 0;
     if (l.includes("5") && (l.includes("hr") || l.includes("hour"))) return 1;
     return 2;
@@ -10879,9 +10882,12 @@ function UsageDetailsBody({ provider }: { provider: ShownUsage }) {
 // Desktop: bare Shift also toggles the campfire.
 function UsageRingsButton({
   provider: rawProvider,
+  model,
   className,
 }: {
   provider: ProviderUsage;
+  /** Chosen model: decides which model- or pool-scoped window is the headline. */
+  model?: string | null;
   className?: string;
 }) {
   // agentbox: valt de bron weg (Anthropic 429), dan de laatste goede stand, gedempt.
@@ -10915,7 +10921,7 @@ function UsageRingsButton({
           >
             {/* agentbox: geen ring maar "nog 20%" van het venster dat het eerst op is. */}
             {(() => {
-              const tight = tightestWindow(windows);
+              const tight = tightestWindow(windows, model);
               const left = tight ? leftPct(tight) : null;
               return (
                 <span className={cn("flex items-center gap-1.5 text-xs tabular-nums", provider.standVan && "opacity-75")}>
@@ -25892,7 +25898,7 @@ export function NewSessionDialog({
     // agentbox: wat er nog OVER is van het venster dat het eerst op is.
     const shown = metLaatsteStand(usage);
     // Een limiet per model (Fable) telt alleen mee als dat model gekozen is.
-    const tight = tightestWindow(shown.windows, agent === "aisdk" ? model : null);
+    const tight = tightestWindow(shown.windows, agent === "aisdk" || agent === "antigravity" ? model : null);
     const left = tight ? leftPct(tight) : null;
     if (left == null || !tight) return "Limiet niet beschikbaar";
     return `${Math.round(left)}% over (${windowName(tight.label)})${shown.standVan ? `, stand van ${standTijd(shown.standVan)}` : ""}`;
@@ -26254,7 +26260,7 @@ export function NewSessionDialog({
           <div className="flex shrink-0 items-center gap-2">{attachButton}{micButton}{resumeButton}{ownMediaButton}</div>
           <div className="workspace-model-controls">{controlsInner}</div>
           <div className="workspace-usage">
-            {usageLoading ? <UsageRingsLoadingIndicator /> : usage ? <UsageRingsButton provider={usage} /> : null}
+            {usageLoading ? <UsageRingsLoadingIndicator /> : usage ? <UsageRingsButton provider={usage} model={agent === "aisdk" || agent === "antigravity" ? model : null} /> : null}
             <button type="button" onClick={openUsageCampfire} className="text-left text-xs leading-relaxed text-muted-foreground hover:text-foreground">
               <span className="block font-medium text-foreground">Gebruik</span>{usageSummary}
             </button>
@@ -26294,7 +26300,7 @@ export function NewSessionDialog({
             {usageLoading ? (
               <UsageRingsLoadingIndicator />
             ) : usage ? (
-              <UsageRingsButton provider={usage} />
+              <UsageRingsButton provider={usage} model={agent === "aisdk" || agent === "antigravity" ? model : null} />
             ) : null}
             <span
               className={cn(

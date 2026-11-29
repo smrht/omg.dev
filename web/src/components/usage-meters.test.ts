@@ -80,3 +80,29 @@ test("the Fable limit only decides the tightest window when Fable is the chosen 
   expect(tightestWindow(metFable, "fable")?.label).toBe("7 day · Fable");
   expect(tightestWindow(metFable, "claude-fable-5-2")?.label).toBe("7 day · Fable");
 });
+
+const agy = [
+  { label: "Gemini Weekly", pct: 73, resetsAt: null },
+  { label: "Gemini 5 hr", pct: 9, resetsAt: null },
+  { label: "Claude/GPT Weekly", pct: 96, resetsAt: null },
+  { label: "Claude/GPT 5 hr", pct: 0, resetsAt: null },
+];
+
+test("Antigravity's two pools keep their name, so no two rows read 'week'", () => {
+  expect(agy.map((w) => windowName(w.label))).toEqual(["Gemini week", "Gemini 5 uur", "Claude/GPT week", "Claude/GPT 5 uur"]);
+  expect(windowName("Gemini Weekly", true)).toBe("week");
+  expect(windowName("Weekly")).toBe("week");
+  expect(windowName("5 hr")).toBe("5 uur");
+});
+
+test("Antigravity's headline is the Gemini pool unless a Claude/GPT model is chosen", () => {
+  expect(tightestWindow(agy)?.label).toBe("Gemini Weekly");
+  expect(tightestWindow(agy, "default")?.label).toBe("Gemini Weekly");
+  expect(tightestWindow(agy, "gemini-4-neon")?.label).toBe("Gemini Weekly");
+  expect(tightestWindow(agy, "gemini-pro-orchestrator")?.label).toBe("Gemini Weekly");
+  expect(tightestWindow(agy, "claude-opus-5-5")?.label).toBe("Claude/GPT Weekly");
+  expect(tightestWindow(agy, "gpt-oss-120b-medium")?.label).toBe("Claude/GPT Weekly");
+  // Codex's plain "Weekly" and Claude's own windows are not pool-scoped.
+  expect(tightestWindow([{ label: "Weekly", pct: 50, resetsAt: null }], "gpt-6")?.label).toBe("Weekly");
+  expect(tightestWindow(metFable, "claude-opus-5-5")?.label).toBe("7 day");
+});

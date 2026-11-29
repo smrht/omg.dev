@@ -9,7 +9,7 @@
 import { cn } from "@/lib/utils";
 import { agentIconSrc } from "@/lib/session-ui";
 import { useEffect, useState } from "react";
-import { useUsageFeed, windowAppliesToModel, windowModel, type ProviderUsage, type UsageWindow } from "@/lib/usage";
+import { useUsageFeed, windowAppliesToModel, windowGroup, windowModel, type ProviderUsage, type UsageWindow } from "@/lib/usage";
 
 export type GpuSessionSummary = {
   name: string;
@@ -178,7 +178,14 @@ export function leftPct(w: UsageWindow): number | null {
   return Math.max(0, Math.min(100, 100 - w.pct));
 }
 
-export function windowName(label: string): string {
+export function windowName(label: string, kort = false): string {
+  // Antigravity heeft twee potjes (Gemini en Claude/GPT): de naam van het potje
+  // blijft erbij, anders staan er twee keer "week" en "5 uur" onder elkaar.
+  const group = windowGroup(label);
+  if (group) {
+    const venster = windowName(label.trim().slice(group.length + 1));
+    return kort ? venster : `${group} ${venster}`;
+  }
   // Een limiet per model ("7 day · Fable") is geen tweede weekregel.
   const model = windowModel(label);
   if (model) return `${model} week`;
@@ -327,7 +334,7 @@ export function RailUsageMeters({ collapsed, onOpenGpu }: { collapsed?: boolean;
             <span className={cn("w-[4.5rem] shrink-0 text-right tabular-nums", leftTextTone(left))}>
               {bezig ? "…" : left == null ? "—" : `${Math.round(left)}%`}
               {standVan ? <span className="sr-only"> (stand van {standTijd(standVan)})</span> : null}
-              {w ? <span className="ml-1 text-[10px] text-muted-foreground">{standVan ? standTijd(standVan) : windowName(w.label)}</span> : null}
+              {w ? <span className="ml-1 text-[10px] text-muted-foreground">{standVan ? standTijd(standVan) : windowName(w.label, true)}</span> : null}
             </span>
           </span>
           </span>

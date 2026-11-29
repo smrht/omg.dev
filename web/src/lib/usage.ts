@@ -27,8 +27,26 @@ export function windowModel(label: string): string | null {
   return match ? match[1]!.trim() : null;
 }
 
-/** True when a model-scoped window counts for the selected model id or label. */
+/**
+ * The quota pool a window belongs to, or null when the source has one pool.
+ * Antigravity reports two: "Gemini Weekly" / "Gemini 5 hr" for its own models
+ * and "Claude/GPT Weekly" / "Claude/GPT 5 hr" for the third-party ones.
+ */
+export function windowGroup(label: string): string | null {
+  const match = /^(.+) (?:weekly|5 hr)$/i.exec(label.trim());
+  return match ? match[1]!.trim() : null;
+}
+
+const THIRD_PARTY = /claude|gpt|opus|sonnet/i;
+
+/** True when a model- or pool-scoped window counts for the selected model id or label. */
 export function windowAppliesToModel(label: string, model?: string | null): boolean {
+  const group = windowGroup(label);
+  if (group) {
+    // Antigravity work runs on Gemini unless a Claude/GPT model is chosen, so
+    // each pool only counts for its own models. Without a model: the Gemini pool.
+    return THIRD_PARTY.test(group) === Boolean(model && THIRD_PARTY.test(model));
+  }
   const scoped = windowModel(label);
   if (!scoped) return true;
   return Boolean(model && model.toLowerCase().includes(scoped.toLowerCase()));
