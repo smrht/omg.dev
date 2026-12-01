@@ -744,7 +744,6 @@ import {
   configuredAgentOptions,
   displayedAgentOption,
   knownAgentKind,
-  lockedAgentOptions,
   reconcileSelectedAgent,
   resolveInitialAgent,
   scheduledAgentOptions,
@@ -1833,16 +1832,9 @@ function agentPickerOptions(
   codingAgents?: CodingAgentInfo[],
   accessMode: AgentAccessMode = "configured",
 ): AgentLaunchOption[] {
-  const launchable = configuredLaunchOptions(codingAgents, accessMode);
-  const locked = new Set(
-    lockedAgentOptions(AGENT_CATALOG, codingAgents, accessMode).map((option) => option.key),
-  );
-  if (!locked.size) return launchable;
-  return AGENT_CATALOG.flatMap((entry) => {
-    const live = launchable.filter((option) => option.key === entry.key);
-    if (live.length) return live;
-    return locked.has(entry.key) ? [{ ...entry, locked: true }] : [];
-  });
+  // Agentbox: toon alleen actieve/verbonden agents in de picker (geen grijze
+  // "+ Verbinden"-rijen voor Cursor/Omg agent); koppelen blijft in Instellingen.
+  return configuredLaunchOptions(codingAgents, accessMode);
 }
 
 /**
