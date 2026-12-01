@@ -25861,7 +25861,7 @@ export function NewSessionDialog({
         .filter((option, index, all) => all.findIndex((other) => other.key === option.key) === index)
         .map((option) => ({
           id: option.key,
-          label: option.key === "opencode" ? "OpenCode" : (AGENT_CATALOG.find((entry) => entry.key === option.key)?.label ?? option.label).replace(/^./, (letter) => letter.toUpperCase()),
+          label: option.key === "opencode" ? "OpenCode" : option.key === "zcode" ? "ZCode" : (AGENT_CATALOG.find((entry) => entry.key === option.key)?.label ?? option.label).replace(/^./, (letter) => letter.toUpperCase()),
           iconSrc: agentIconSrc(option.key),
           selected: !option.locked && option.key === agent,
           locked: option.locked,
@@ -25881,7 +25881,7 @@ export function NewSessionDialog({
       : [];
   const agentHeaderLabel = (() => {
     const label = AGENT_CATALOG.find((entry) => entry.key === agent)?.label ?? selectedAgentOption.label;
-    return agent === "opencode" ? "OpenCode" : label.charAt(0).toUpperCase() + label.slice(1);
+    return agent === "opencode" ? "OpenCode" : agent === "zcode" ? "ZCode" : label.charAt(0).toUpperCase() + label.slice(1);
   })();
   const favoriteRows = (view.showComposerModels ? favoriteModels : []).slice(0, MODEL_FAVORITES_VISIBLE).map((id) => {
     const display = pickerModelDisplay(id);

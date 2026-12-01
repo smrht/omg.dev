@@ -54,6 +54,7 @@ export const AGENT_CATALOG: readonly AgentCatalogEntry[] = [
   { key: "jcode", label: "jcode" },
   { key: "pi", label: "pi" },
   { key: "copilot", label: "copilot" },
+  { key: "zcode", label: "zcode" },
 ];
 
 const AGENT_KEYS = new Set<AgentKind>(AGENT_CATALOG.map((entry) => entry.key));

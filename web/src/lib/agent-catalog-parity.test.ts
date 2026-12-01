@@ -28,7 +28,7 @@ test("agents the runner cannot drive headless are offered for sessions but not s
   // scheduled subset.
   const keys = AGENT_CATALOG.map((option) => option.key);
   const scheduled = scheduledAgentOptions().map((option) => option.key);
-  for (const kind of ["pi", "copilot", "jcode"] as const) {
+  for (const kind of ["pi", "copilot", "jcode", "zcode"] as const) {
     expect(keys).toContain(kind);
     expect(scheduled).not.toContain(kind);
   }
