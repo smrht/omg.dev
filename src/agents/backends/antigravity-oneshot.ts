@@ -70,7 +70,7 @@ export function antigravityStillWorking(sink: OneShotSink, now: number, quietMs:
 export async function pipeToAntigravityAcp(
   prompt: string,
   log: (s: string) => void,
-  opts: { cwd?: string; model?: string; thinkingLevel?: string; quietMs?: number; maxWaitMs?: number } = {},
+  opts: { cwd?: string; model?: string; thinkingLevel?: string; sessionId?: string; quietMs?: number; maxWaitMs?: number } = {},
 ): Promise<string> {
   const cwd = opts.cwd ?? process.cwd();
   const model = opts.model ?? defaultModelForAgent("antigravity");
@@ -80,7 +80,7 @@ export async function pipeToAntigravityAcp(
   log(`[runner] piping ${prompt.length} chars to agy acp (${model}${opts.thinkingLevel ? `, ${opts.thinkingLevel}` : ""})`);
   const runtime = await createAntigravityRuntime(
     {
-      key: `auto-${randomUUID()}`,
+      key: opts.sessionId?.trim() || `auto-${randomUUID()}`,
       cwd,
       model,
       thinkingLevel: opts.thinkingLevel,

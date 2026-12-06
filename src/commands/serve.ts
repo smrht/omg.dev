@@ -1,4 +1,5 @@
 import { subsessionCreationKey, resolveSubsessionParent } from "../subsession-policy.ts";
+import { resolveSubagentParentTarget } from "../auto/active-sessions.ts";
 import { agentboxWebConfig, isSamBox } from "../agentbox-profile.ts";
 import { inspectFinalTurn } from "../final-turn.ts";
 import { resolveSessionCyberAccessProgram, applySessionCyberAccessProgram } from "../session-cyber-access.ts";
@@ -10021,12 +10022,13 @@ a{color:#60a5fa}
         if (spawnedBy === "subagent" && !parentId)
           return err(400, "Subagent vereist een hoofdchat (parentSessionId). Losse hulpagents zijn niet toegestaan.");
         const liveRows = parentId ? await listSessions() : [];
-        const parent = parentId
-          ? liveRows.find((s) => s.sessionId === parentId || s.nativeSessionId === parentId)
-          : undefined;
-        if (parentId && !parent) return err(404, "parent session not found");
+        const parentLookup = resolveSubagentParentTarget(parentId, liveRows);
+        if (parentLookup.kind === "missing") return err(404, "parent session not found");
+        const parent = parentLookup.kind === "live" ? parentLookup.parent : undefined;
+        const activeAutoParent = parentLookup.kind === "auto" ? parentLookup.autoParent : undefined;
         if (spawnedBy === "subagent" && !idempotencyKey) {
-          idempotencyKey = subsessionCreationKey(parent!.sessionId!, { prompt: body?.prompt, cwd: requestedCwd, agent, model: resolvedModel, thinkingLevel });
+          const effectiveParentId = parent?.sessionId ?? activeAutoParent?.sessionId ?? parentId!;
+          idempotencyKey = subsessionCreationKey(effectiveParentId, { prompt: body?.prompt, cwd: requestedCwd, agent, model: resolvedModel, thinkingLevel });
           const existing = getManagedSessionCreation(idempotencyKey);
           if (existing?.sessionId) return replaySessionCreation(existing);
         }
@@ -10041,22 +10043,24 @@ a{color:#60a5fa}
           ? repoForRequestedSessionCwd(repos, requestedCwd, parent)
           : parent
             ? repoForParentSession(repos, parent)
-            // Historical default is the self repo, but it is now unlinkable
-            // like any other project, so fall back to any listed repo rather
-            // than 400-ing every root session for a user who hid it.
-            : (repos.find((r) => r.cwd === SELF_REPO) ?? repos[0]);
+            : activeAutoParent?.cwd
+              ? repoForRequestedSessionCwd(repos, activeAutoParent.cwd, undefined)
+              // Historical default is the self repo, but it is now unlinkable
+              // like any other project, so fall back to any listed repo rather
+              // than 400-ing every root session for a user who hid it.
+              : (repos.find((r) => r.cwd === SELF_REPO) ?? repos[0]);
         if (!repo && !unassigned) {
           return err(
             400,
             requestedCwd
               ? "unknown repo"
-              : parent
+              : (parent || activeAutoParent)
                 ? "parent session repo is not in the repo picker"
                 : "unknown repo",
           );
         }
-        const subagentDepth = parent && spawnedBy === "subagent"
-          ? childSubagentDepth(parent, liveRows)
+        const subagentDepth = (parent || activeAutoParent) && spawnedBy === "subagent"
+          ? (parent ? childSubagentDepth(parent, liveRows) : 1)
           : null;
         if (subagentDepth && subagentDepth > MAX_LFG_SUBAGENT_DEPTH) {
           return err(
@@ -10173,7 +10177,9 @@ a{color:#60a5fa}
         }
         if (spawnedBy === "subagent") {
           prompt = withOmgSubagentContract(prompt, {
-            parentSessionId: parent?.sessionId ?? parent?.nativeSessionId ?? parentId,
+            // Headless auto-* runs have no live session inbox; omit parentSessionId
+            // from report-back instructions while keeping lineage on the managed row.
+            parentSessionId: activeAutoParent ? undefined : (parent?.sessionId ?? parent?.nativeSessionId ?? parentId),
             depth: subagentDepth,
           });
         }
@@ -10229,9 +10235,9 @@ a{color:#60a5fa}
           claudeAccountId,
           title: requestedTitle || body?.prompt?.slice(0, 72),
           project: unassigned ? NO_PROJECT : repo!.project,
-          parentSessionId: parent?.sessionId ?? parentId,
+          parentSessionId: parent?.sessionId ?? activeAutoParent?.sessionId ?? parentId,
           parentNativeSessionId: parent?.nativeSessionId ?? undefined,
-          parentAgent: parent?.agent,
+          parentAgent: parent?.agent ?? activeAutoParent?.agent,
           spawnedBy,
           repoRoot: worktree?.repoRoot,
           worktreeBranch: worktree?.branch,

@@ -12,7 +12,12 @@ import { defaultModelForAgent } from "../agent-catalog.ts";
 // them at best and the rest were discarded with no trace. The cap now lives at
 // MAX_FINDINGS_PER_RUN and drops the least severe, never the outage.
 
+import { randomUUID } from "node:crypto";
 import { PATHS } from "../config.ts";
+import {
+  registerActiveAutoSession,
+  unregisterActiveAutoSession,
+} from "./active-sessions.ts";
 import { notifyAll, type PushNotification } from "../push.ts";
 import { runInCwd } from "./cwd-lock.ts";
 import { WATCH_AGENT_OPENING } from "./watch-agent-signature.ts";
@@ -271,11 +276,15 @@ async function runClaude(
 }
 
 export async function runSelectedBackendUncontained(
-  agent: AutoAgent,
+  agent: AutoAgent & { runSessionId?: string },
   prompt: string,
   cwd: string,
   onLog: (s: string) => void,
 ): Promise<string> {
+  const runSessionId = agent.runSessionId?.trim() || undefined;
+  if (runSessionId) {
+    process.env.OMG_SESSION_ID = runSessionId;
+  }
   const backend = agent.agent ?? "aisdk";
   if (backend === "codex-aisdk") {
     onLog(`[auto] codex run (${prompt.length} chars) in ${cwd} [model: ${agent.model ?? "default"}]`);
@@ -354,6 +363,7 @@ export async function runSelectedBackendUncontained(
         cwd,
         model: agent.model,
         thinkingLevel: agent.thinkingLevel,
+        sessionId: runSessionId,
       }),
     );
   }
@@ -502,9 +512,11 @@ async function fileRunTimeout(agent: AutoAgent, error: AutoRunTimeout, onLog: (s
 }
 
 async function runAutoAgentInner(
-  agent: AutoAgent,
+  rawAgent: AutoAgent,
   onLog: (s: string) => void = () => {},
 ): Promise<Finding[]> {
+  const autoSessionId = `auto-${randomUUID()}`;
+  const agent: AutoAgent & { runSessionId: string } = { ...rawAgent, runSessionId: autoSessionId };
   const mine = (await listFindings()).filter((f) => f.agentId === agent.id);
   const feedback = buildFindingFeedback(mine);
 
@@ -517,6 +529,13 @@ async function runAutoAgentInner(
   if (!agent.cwd) {
     onLog(`[auto] WARNING: agent "${agent.id}" has no base repo (cwd) — defaulting to ${PATHS.root}; set one in the editor`);
   }
+  registerActiveAutoSession({
+    sessionId: autoSessionId,
+    agentId: agent.id,
+    cwd,
+    agent: agent.agent ?? "aisdk",
+    startedAt: Date.now(),
+  });
   let result: string;
   try {
     result = await isolatedAutoBackend(agent, prompt, cwd, onLog);
@@ -526,6 +545,8 @@ async function runAutoAgentInner(
     // nobody saw it until a downstream report came up empty.
     if (error instanceof AutoRunTimeout) await fileRunTimeout(agent, error, onLog).catch(() => {});
     throw error;
+  } finally {
+    unregisterActiveAutoSession(autoSessionId);
   }
 
   const parsed = parseFindings(result);
