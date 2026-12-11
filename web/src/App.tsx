@@ -724,7 +724,7 @@ import {
   UpdateSettingsRow,
 } from "./components/update-drawer";
 import { UsageCampfireHost, useUsageRingLongPress, openUsageCampfire } from "./components/usage-campfire-lazy";
-import { RailUsageMeters, UsageWindowRow, MeterBar, tightestWindow, leftPct, windowName, resetText, metLaatsteStand, standTijd, type ShownUsage } from "./components/usage-meters";
+import { ApiCreditsSection, RailUsageMeters, UsageWindowRow, MeterBar, tightestWindow, leftPct, windowName, resetText, metLaatsteStand, standTijd, type ShownUsage } from "./components/usage-meters";
 import { RailThemeToggle } from "./components/rail-theme-toggle";
 import { RuntimeReconnectBanner } from "./components/runtime-reconnect-banner";
 import { QuickSwitcher } from "./components/quick-switcher";
@@ -31320,6 +31320,7 @@ function UsagePage() {
   return (
     <div className="mx-auto max-w-xl space-y-8 pb-10" data-lfg-page-column>
       <UsageLimitsSection />
+      <ApiCreditsSection />
     </div>
   );
 }

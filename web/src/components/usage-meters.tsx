@@ -35,6 +35,181 @@ export type GpuStatus = {
 const GPU_STAND_KEY = "agentbox:gpu-status-stand";
 const GPU_REF_UNITS = 3000;
 
+export type ApiCreditsProvider = {
+  id: string;
+  kind: string;
+  label: string;
+  org: string;
+  monthly_grant_usd: number;
+  spent_usd: number;
+  remaining_usd: number;
+  pct_used: number;
+  pct_left: number;
+  budget_guard_usd: number;
+  rollover: boolean;
+  resets_at: number | null;
+  expires_at: number | null;
+  status: "active" | "claimed_needs_key" | "claimed_needs_prepay" | string;
+  source: string;
+  ledger_calls_cycle?: number;
+  note?: string;
+};
+
+export type ApiCreditsStatus = {
+  available?: boolean;
+  checked_at: string | null;
+  checked_at_ms?: number;
+  total_grant_usd: number;
+  total_spent_usd: number;
+  total_remaining_usd: number;
+  total_pct_left: number;
+  active_count: number;
+  providers: ApiCreditsProvider[];
+};
+
+const API_CREDITS_STAND_KEY = "agentbox:api-credits-stand";
+
+function leesApiCreditsStand(): ApiCreditsStatus | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(API_CREDITS_STAND_KEY) || "null") as { data?: ApiCreditsStatus; at?: number } | null;
+    if (raw?.data && typeof raw.at === "number" && Date.now() - raw.at < STAND_MAX_MS) {
+      return raw.data;
+    }
+  } catch { /* privé */ }
+  return null;
+}
+
+export function useApiCredits(enabled: boolean): { data: ApiCreditsStatus | null; refreshing: boolean; refresh: () => void } {
+  const [data, setData] = useState<ApiCreditsStatus | null>(() => leesApiCreditsStand());
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = async (force = false) => {
+    if (force) setRefreshing(true);
+    try {
+      const res = await fetch(`/api/usage/api-credits${force ? "?force=1" : ""}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as ApiCreditsStatus;
+      if (json && Array.isArray(json.providers) && json.providers.length > 0) {
+        setData(json);
+        try { localStorage.setItem(API_CREDITS_STAND_KEY, JSON.stringify({ data: json, at: Date.now() })); } catch { /* privé */ }
+      }
+    } catch { /* stil */ } finally {
+      if (force) setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!enabled) return;
+    void load(false);
+    const timer = window.setInterval(() => { if (!document.hidden) void load(false); }, 60_000);
+    return () => { window.clearInterval(timer); };
+  }, [enabled]);
+
+  return { data, refreshing, refresh: () => { void load(true); } };
+}
+
+function formatUsd(v: number): string {
+  const opts = Math.abs(v - Math.round(v)) < 0.005
+    ? { minimumFractionDigits: 0, maximumFractionDigits: 0 }
+    : { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  return `$${v.toLocaleString("nl-NL", opts)}`;
+}
+
+function formatDateShort(ms: number | null): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return d.toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+}
+
+function apiCreditStatusBadge(status: string): { label: string; cls: string } {
+  if (status === "active") return { label: "actief", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" };
+  if (status === "claimed_needs_key") return { label: "key nodig", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-400" };
+  if (status === "claimed_needs_prepay") return { label: "prepay nodig", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-400" };
+  return { label: status, cls: "bg-secondary text-muted-foreground" };
+}
+
+function ApiCoinsIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={cn("text-muted-foreground", className)}
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M14.8 9a2.5 2.5 0 0 0-2.3-1.5h-1a2 2 0 0 0 0 4h1a2 2 0 0 1 0 4h-1A2.5 2.5 0 0 1 9.2 14" />
+      <path d="M12 6v1.5M12 16.5V18" />
+    </svg>
+  );
+}
+
+/** Volledige kaart voor de /usage-pagina met maandelijks gratis API-credits per provider. */
+export function ApiCreditsSection() {
+  const { data, refreshing, refresh } = useApiCredits(true);
+  if (!data || !data.providers.length) return null;
+  return (
+    <section className="space-y-2" data-agentbox-api-credits-section>
+      <div className="flex items-center justify-between px-4">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          API credits · {formatUsd(data.total_remaining_usd)} / {formatUsd(data.total_grant_usd)} over
+        </h2>
+        <button
+          type="button"
+          onClick={refresh}
+          disabled={refreshing}
+          className="text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+        >
+          {refreshing ? "Verversen…" : "Ververs"}
+        </button>
+      </div>
+      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card/40">
+        {data.providers.map((p) => {
+          const badge = apiCreditStatusBadge(p.status);
+          const expiryLabel = p.rollover
+            ? (p.expires_at ? `geldig t/m ${formatDateShort(p.expires_at)}` : "")
+            : (p.expires_at ? `vervalt ${formatDateShort(p.expires_at)}` : "");
+          return (
+            <div key={p.id} className="flex flex-col gap-2 px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex size-7 items-center justify-center rounded-[7px] border border-border bg-background">
+                    <img src={agentIconSrc(p.kind)} alt="" className="size-4" />
+                  </span>
+                  <span className="text-sm font-medium">{p.label}</span>
+                  <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", badge.cls)}>
+                    {badge.label}
+                  </span>
+                </div>
+                <span className="text-xs font-medium tabular-nums text-foreground">
+                  {formatUsd(p.remaining_usd)} / {formatUsd(p.monthly_grant_usd)}
+                </span>
+              </div>
+              <div className="space-y-1.5 pl-10">
+                <MeterBar left={p.pct_left} />
+                <div className="flex flex-wrap items-baseline justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>
+                    {formatUsd(p.spent_usd)} gebruikt · guard op {formatUsd(p.budget_guard_usd)}
+                  </span>
+                  {expiryLabel ? <span>{expiryLabel}</span> : null}
+                </div>
+                {p.note ? <p className="text-[11px] text-muted-foreground/80">{p.note}</p> : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="px-4 text-xs text-muted-foreground">
+        Maandelijkse gratis API-credits uit je abonnementen (elke 15 min ververst via{" "}
+        <code className="rounded bg-muted px-1 font-mono text-[10px]">api-credits</code>, harde stop op 90% zodat er nooit eigen geld wordt afgeschreven).
+      </p>
+    </section>
+  );
+}
+
 export function gpuBalancePct(balance: number | null): number | null {
   if (balance == null || !Number.isFinite(balance)) return null;
   return Math.max(0, Math.min(100, (balance / GPU_REF_UNITS) * 100));
@@ -290,6 +465,7 @@ export function RailUsageMeters({ collapsed, onOpenGpu }: { collapsed?: boolean;
   const [open, setOpen] = useState(false);
   const { refs, providers, loading } = useUsageFeed({ enabled: !collapsed, refreshMs: 5 * 60_000 });
   const gpu = useGpuStatus(!collapsed);
+  const { data: apiCredits } = useApiCredits(!collapsed);
   if (collapsed) return null;
   // Claude en Codex blijven altijd staan: nog bezig = "…", geen cijfer = "—".
   // Een bron die stil wegvalt leest als "niks aan de hand".
@@ -305,7 +481,7 @@ export function RailUsageMeters({ collapsed, onOpenGpu }: { collapsed?: boolean;
   }
   const gpuPct = gpu ? gpuBalancePct(gpu.balance) : null;
   const gpuActive = (gpu?.active_count ?? 0) > 0;
-  if (!rows.length && !gpu) {
+  if (!rows.length && !gpu && !apiCredits) {
     return loading ? (
       <div className="ab-usage-voet px-3 py-2 text-[11px] text-muted-foreground">Limieten laden…</div>
     ) : null;
@@ -366,6 +542,22 @@ export function RailUsageMeters({ collapsed, onOpenGpu }: { collapsed?: boolean;
               <span className={cn("ml-1 text-[10px]", gpuActive ? "text-emerald-700/90 dark:text-emerald-400/90" : "text-muted-foreground")}>
                 {gpuActive ? `${gpu.active_count} GPU` : "u"}
               </span>
+            </span>
+          </span>
+        </span>
+      ) : null}
+      {apiCredits ? (
+        <span className="block" data-agentbox-api-credits-usage>
+          <span
+            className="flex items-center gap-2 text-xs"
+            title={apiCredits.providers.map((p) => `${p.label}: ${formatUsd(p.remaining_usd)} / ${formatUsd(p.monthly_grant_usd)} over (${apiCreditStatusBadge(p.status).label})`).join("\n")}
+          >
+            <ApiCoinsIcon className="size-3.5 shrink-0" />
+            <span className="w-16 shrink-0 truncate text-muted-foreground">API credits</span>
+            <MeterBar left={apiCredits.total_pct_left} className="min-w-0 flex-1" />
+            <span className={cn("w-[4.5rem] shrink-0 text-right tabular-nums", leftTextTone(apiCredits.total_pct_left))}>
+              {formatUsd(Math.round(apiCredits.total_remaining_usd))}
+              <span className="ml-1 text-[10px] text-muted-foreground">{apiCredits.active_count}/{apiCredits.providers.length}</span>
             </span>
           </span>
         </span>
@@ -439,6 +631,43 @@ export function RailUsageMeters({ collapsed, onOpenGpu }: { collapsed?: boolean;
                   </span>
                 </div>
               ) : null}
+            </div>
+          </div>
+        ) : null}
+        {apiCredits ? (
+          <div className="space-y-1.5 border-t border-border/50 pt-2.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-foreground">
+              <span className="flex items-center gap-1.5">
+                <ApiCoinsIcon className="size-3" />
+                API credits
+              </span>
+              <span className="tabular-nums font-normal text-muted-foreground">
+                {formatUsd(apiCredits.total_remaining_usd)} / {formatUsd(apiCredits.total_grant_usd)}
+              </span>
+            </div>
+            <div className="space-y-2">
+              {apiCredits.providers.map((p) => {
+                const badge = apiCreditStatusBadge(p.status);
+                return (
+                  <div key={p.id} className="space-y-1">
+                    <div className="flex items-baseline justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-1.5 text-muted-foreground">
+                        <img src={agentIconSrc(p.kind)} alt="" className="size-3" />
+                        {p.label}
+                      </span>
+                      <span className="tabular-nums font-medium text-foreground">
+                        {formatUsd(p.remaining_usd)}
+                        <span className="ml-1 text-[10px] font-normal text-muted-foreground">/{formatUsd(p.monthly_grant_usd)}</span>
+                      </span>
+                    </div>
+                    <MeterBar left={p.pct_left} />
+                    <div className="flex items-baseline justify-between gap-2 text-[10px] text-muted-foreground/80">
+                      <span>{badge.label}</span>
+                      <span>{p.expires_at ? `${p.rollover ? "t/m" : "vervalt"} ${formatDateShort(p.expires_at)}` : ""}</span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : null}

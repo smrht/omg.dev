@@ -8980,6 +8980,31 @@ a{color:#60a5fa}
         });
       }
 
+      // Monthly free API credits (Claude $200, OpenAI $100, Google AI Ultra $100),
+      // updated every 15m by api-credits-monitor.timer (or on demand with ?force=1).
+      if (path === "/api/usage/api-credits") {
+        const force = url.searchParams.get("force") === "1";
+        const statusPath = join(homedir(), ".local", "state", "api-credits", "status.json");
+        if (force) {
+          const monitorScript = join(homedir(), "sites-beheer", "scripts", "agentbox", "api_credits", "monitor.py");
+          if (existsSync(monitorScript)) {
+            try {
+              const proc = Bun.spawn(["python3", monitorScript], { stdout: "ignore", stderr: "ignore" });
+              await Promise.race([proc.exited, new Promise((r) => setTimeout(r, 12_000))]);
+            } catch { /* fallback to cached file */ }
+          }
+        }
+        try {
+          if (!existsSync(statusPath)) {
+            return json({ available: false, providers: [] });
+          }
+          const data = JSON.parse(readFileSync(statusPath, "utf8")) as Record<string, unknown>;
+          return json({ available: true, ...data });
+        } catch {
+          return json({ available: false, providers: [] });
+        }
+      }
+
       if (path === "/api/usage/codex/reset-credit") {
         if (req.method !== "POST") return err(405, "method not allowed");
         const body = (await req.json().catch(() => null)) as {
