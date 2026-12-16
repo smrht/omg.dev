@@ -128,4 +128,15 @@ describe("zcode GLM-5.4 (23-11-2026)", () => {
     const out = zcodeProviderConfig(shared, "zaiplan/glm-5.4", "high") as any;
     expect(out.config.defaultModelSelection).toEqual({ providerId: "zaiplan", modelId: "glm-5.4", options: { reasoningLevel: "high" } });
   });
+
+  test("Codex thinking levels map cleanly onto ZCode low|high|max", async () => {
+    const { mapToZcodeThinkingLevel, ZCODE_CODEX_BACKUP_MODEL } = await import("./zcode-sdk-session.ts");
+    expect(ZCODE_CODEX_BACKUP_MODEL).toBe("zaiplan/glm-5.4");
+    expect(mapToZcodeThinkingLevel("none")).toBe("low");
+    expect(mapToZcodeThinkingLevel("low")).toBe("low");
+    expect(mapToZcodeThinkingLevel("medium")).toBe("high");
+    expect(mapToZcodeThinkingLevel("high")).toBe("high");
+    expect(mapToZcodeThinkingLevel("xhigh")).toBe("max");
+    expect(mapToZcodeThinkingLevel(undefined)).toBe("high");
+  });
 });

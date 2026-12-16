@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildSystem } from "./runner.ts";
+import { buildSystem, CODEX_USAGE_LIMIT_BACKUP_MODEL, isCodexUsageLimitError } from "./runner.ts";
 
 describe("buildSystem", () => {
   test("a read-only agent is framed as read-only and is never told to act", () => {
@@ -27,5 +27,15 @@ describe("buildSystem", () => {
 
   test("read-only grants do not flip the agent into acting mode", () => {
     expect(buildSystem(["Read", "Grep"])).not.toContain("you can ACT");
+  });
+});
+
+describe("codex usage-limit backup to zcode glm-5.4", () => {
+  test("matches both straight and typographic Codex usage-limit messages", () => {
+    expect(CODEX_USAGE_LIMIT_BACKUP_MODEL).toBe("zaiplan/glm-5.4");
+    expect(isCodexUsageLimitError(new Error("You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 19th, 2026 6:00 AM."))).toBe(true);
+    expect(isCodexUsageLimitError(new Error("You've hit your usage limit"))).toBe(true);
+    expect(isCodexUsageLimitError(new Error("codex error: usage_limit_exceeded"))).toBe(true);
+    expect(isCodexUsageLimitError(new Error("network timeout"))).toBe(false);
   });
 });

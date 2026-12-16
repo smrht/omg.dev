@@ -275,6 +275,13 @@ async function runClaude(
   }
 }
 
+export const CODEX_USAGE_LIMIT_BACKUP_MODEL = "zaiplan/glm-5.4";
+
+export function isCodexUsageLimitError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /you['’]ve hit your usage limit|usage_limit_exceeded|usage limit reached|purchase more credits/i.test(msg);
+}
+
 export async function runSelectedBackendUncontained(
   agent: AutoAgent & { runSessionId?: string },
   prompt: string,
@@ -289,11 +296,38 @@ export async function runSelectedBackendUncontained(
   if (backend === "codex-aisdk") {
     onLog(`[auto] codex run (${prompt.length} chars) in ${cwd} [model: ${agent.model ?? "default"}]`);
     const { pipeToCodexAiSdk } = await import("../agents/backends/codex-aisdk-session.ts");
+    try {
+      return await runInCwd(cwd, () =>
+        pipeToCodexAiSdk(prompt, onLog, {
+          cwd,
+          model: agent.model,
+          thinkingLevel: agent.thinkingLevel,
+        }),
+      );
+    } catch (error) {
+      if (!isCodexUsageLimitError(error)) throw error;
+      onLog(`[auto] codex usage limit hit — falling back to zcode (${CODEX_USAGE_LIMIT_BACKUP_MODEL})`);
+      const { pipeToZcodeOneshot } = await import("../agents/backends/zcode-sdk-session.ts");
+      return await runInCwd(cwd, () =>
+        pipeToZcodeOneshot(prompt, onLog, {
+          cwd,
+          model: CODEX_USAGE_LIMIT_BACKUP_MODEL,
+          thinkingLevel: agent.thinkingLevel,
+          sessionId: runSessionId,
+        }),
+      );
+    }
+  }
+  if ((backend as string) === "zcode") {
+    const model = agent.model ?? CODEX_USAGE_LIMIT_BACKUP_MODEL;
+    onLog(`[auto] zcode run (${prompt.length} chars) in ${cwd} [model: ${model}]`);
+    const { pipeToZcodeOneshot } = await import("../agents/backends/zcode-sdk-session.ts");
     return await runInCwd(cwd, () =>
-      pipeToCodexAiSdk(prompt, onLog, {
+      pipeToZcodeOneshot(prompt, onLog, {
         cwd,
-        model: agent.model,
+        model,
         thinkingLevel: agent.thinkingLevel,
+        sessionId: runSessionId,
       }),
     );
   }

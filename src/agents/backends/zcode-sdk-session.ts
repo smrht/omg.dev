@@ -12,8 +12,9 @@
 // provider/key. omg MCP tools come from ~/.zcode/cli/config.json (stdio
 // `omg mcp`), which resolves the session from the inherited env.
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { patchEntry } from "../../aisdk-registry.ts";
@@ -22,6 +23,15 @@ import { PATHS } from "../../config.ts";
 import { runManagedSdkSession, type ManagedSdkEventSink } from "./managed-sdk-session.ts";
 
 export const ZCODE_DEFAULT_PROVIDER = "zaiplan";
+export const ZCODE_CODEX_BACKUP_MODEL = "zaiplan/glm-5.4";
+
+/** Map arbitrary agent thinking levels (e.g. Codex's medium/xhigh) onto ZCode's low|high|max. */
+export function mapToZcodeThinkingLevel(level: string | undefined): "low" | "high" | "max" {
+  const norm = (level ?? "").trim().toLowerCase();
+  if (norm === "none" || norm === "minimal" || norm === "low") return "low";
+  if (norm === "xhigh" || norm === "max") return "max";
+  return "high";
+}
 
 function arg(argv: string[], name: string): string | undefined {
   const index = argv.indexOf(name);
@@ -210,6 +220,115 @@ export function zcodeTurnArgv(binary: string, prompt: string, cwd: string, sessi
   const argv = [binary, "--prompt", prompt, "--cwd", cwd, "--mode", "yolo", "--output-format", "stream-json", "--no-color"];
   if (sessionId) argv.push("--resume", sessionId);
   return argv;
+}
+
+// One-shot headless run for auto agents (direct or Codex usage-limit backup).
+export async function pipeToZcodeOneshot(
+  prompt: string,
+  log: (s: string) => void,
+  opts: { cwd?: string; model?: string; thinkingLevel?: string; sessionId?: string } = {},
+): Promise<string> {
+  const cwd = opts.cwd ?? process.cwd();
+  const model = opts.model ?? ZCODE_CODEX_BACKUP_MODEL;
+  const thinkingLevel = mapToZcodeThinkingLevel(opts.thinkingLevel);
+  const binary = zcodeBinary();
+  const sharedFile = join(homedir(), ".zcode", "v2", "provider_config.json");
+  let shared: unknown = {};
+  try {
+    shared = JSON.parse(readFileSync(sharedFile, "utf8"));
+  } catch (error) {
+    throw new Error(`ZCode provider config missing or unreadable at ${sharedFile}: ${(error as Error).message}`);
+  }
+
+  const runKey = `auto-${randomUUID()}`;
+  const sessionHome = join(PATHS.data, "zcode-sdk", runKey);
+  const providerFile = join(sessionHome, "provider_config.json");
+  await mkdir(sessionHome, { recursive: true, mode: 0o700 });
+  try {
+    await writeFile(providerFile, JSON.stringify(zcodeProviderConfig(shared, model, thinkingLevel)), { mode: 0o600 });
+    await chmod(providerFile, 0o600);
+
+    log(`[runner] piping ${prompt.length} chars to zcode (${model}, ${thinkingLevel})`);
+    const state = newZcodeTurnState(null);
+    const segments: string[] = [];
+    const sink = {
+      draft() {},
+      thinking() {},
+      commitText(text: string) {
+        if (text.trim()) segments.push(text.trim());
+      },
+      commitThinking() {},
+      toolStart(_id: string, name: string) {
+        log(`[runner] zcode tool: ${name}`);
+      },
+      toolEnd(_id: string, name: string, _out: unknown, isError: boolean) {
+        if (isError) log(`[runner] zcode tool failed: ${name}`);
+      },
+      async ask() {
+        return null;
+      },
+      notice(text: string) {
+        log(`[runner] zcode: ${text}`);
+      },
+    } as ManagedSdkEventSink;
+
+    const [cmd, ...args] = zcodeTurnArgv(binary, prompt, cwd, null);
+    const proc = spawn(cmd!, args, {
+      cwd,
+      env: {
+        ...process.env,
+        OMG_SESSION_ID: opts.sessionId?.trim() || process.env.OMG_SESSION_ID || process.env.LFG_SESSION_ID || runKey,
+        ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: providerFile,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    let stderr = "";
+    let buffer = "";
+    proc.stderr!.on("data", (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString("utf8")).slice(-4000);
+    });
+    const handleLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("{")) return;
+      let event: StreamEvent;
+      try {
+        event = JSON.parse(trimmed) as StreamEvent;
+      } catch {
+        return;
+      }
+      applyZcodeEvent(event, sink, state);
+    };
+    proc.stdout!.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        handleLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+    });
+    const code = await new Promise<number | null>((resolve, reject) => {
+      proc.once("error", reject);
+      proc.once("close", (exitCode) => resolve(exitCode));
+    });
+    if (buffer.trim()) handleLine(buffer);
+
+    const text = state.draft.trim() || (state.response ?? "").trim() || segments.at(-1) || "";
+    if (code !== 0 && !text) {
+      const detail = stderr
+        .split("\n")
+        .filter((line) => line.trim() && !line.startsWith("ZCode Built-in"))
+        .slice(-6)
+        .join("\n");
+      throw new Error(`zcode exited ${code}${detail ? `: ${detail}` : ""}`);
+    }
+    if (!text) throw new Error("zcode backend produced empty result");
+    log(`[runner] zcode done (${text.length} chars)`);
+    return text;
+  } finally {
+    await rm(sessionHome, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 export async function cmdZcodeSdkSession(argv: string[]): Promise<void> {
