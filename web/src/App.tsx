@@ -25789,7 +25789,7 @@ export function NewSessionDialog({
           nonstandard program. The default is omitted/automatic; an explicit
           pick — including "Uit" — always launches with a real value, and the
           choice resets with the backend/model instead of a global default. */}
-      {offersDaybreak(daybreakPrograms) ? (
+      {offersDaybreak(daybreakPrograms) && !(variant === "stage" && daybreakTarget) ? (
         <DaybreakProgramSelect
           automatic
           value={daybreakProgram}
@@ -25818,7 +25818,7 @@ export function NewSessionDialog({
         />
       ) : null}
 
-      {cyberPills(variant === "inline")}
+      {variant === "stage" ? null : cyberPills(variant === "inline")}
 
 
       {variant !== "stage" && !projectScoped && (
@@ -26317,7 +26317,7 @@ export function NewSessionDialog({
         {sheetShape ? (
           <div
             // Tighter at rest, so a narrow phone keeps width for the field.
-            className={cn("flex shrink-0 items-center", variant === "stage" && "flex-wrap", inlineExpanded ? "gap-2" : "gap-0.5")}
+            className={cn("flex shrink-0 items-center", inlineExpanded ? "gap-2" : "gap-0.5")}
             // Keep the field focused while a control is tapped, so the
             // composer does not collapse under the finger.
             onMouseDown={(event) => {
@@ -26326,17 +26326,35 @@ export function NewSessionDialog({
           >
             {/* Fixed slots, so the mic never remounts mid-dictation when the
                 first words expand the composer. */}
-            {variant === "stage" ? modelControls : null}
-            {inlineExpanded ? attachButton : null}
-            {/* The project rail under the mobile header chooses the folder,
-                as on iOS, so the composer carries no folder button. */}
-            {inlineExpanded ? resumeButton : null}
-            {inlineExpanded ? ownMediaButton : null}
-            {/* Desktop home uses the same folder menu as the session rail. */}
-            {variant === "stage" ? stageFolderPicker : null}
-            {inlineExpanded ? <span className="flex-1" /> : null}
-            {micButton}
-            {inlineExpanded ? startButton : null}
+            {variant === "stage" ? (
+              <>
+                {/* Bediening links mag afbreken; microfoon en verzenden blijven
+                    als één groep rechts onderaan staan. */}
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  {modelControls}
+                  {attachButton}
+                  {resumeButton}
+                  {ownMediaButton}
+                  {/* Desktop home uses the same folder menu as the session rail. */}
+                  {stageFolderPicker}
+                </div>
+                <div className="ml-auto flex shrink-0 items-center gap-2 self-end">
+                  {micButton}
+                  {startButton}
+                </div>
+              </>
+            ) : (
+              <>
+                {inlineExpanded ? attachButton : null}
+                {/* The project rail under the mobile header chooses the folder,
+                    as on iOS, so the composer carries no folder button. */}
+                {inlineExpanded ? resumeButton : null}
+                {inlineExpanded ? ownMediaButton : null}
+                {inlineExpanded ? <span className="flex-1" /> : null}
+                {micButton}
+                {inlineExpanded ? startButton : null}
+              </>
+            )}
           </div>
         ) : variant === "workspace" ? null : (
           micButton
@@ -26368,6 +26386,7 @@ export function NewSessionDialog({
       {(sheetShape || variant === "workspace") && (error || hostBlockedNotice) ? (
         <p className="mt-1.5 break-words px-3 text-xs text-destructive">{error || hostBlockedNotice}</p>
       ) : null}
+      {variant === "stage" ? cyberPills(false, "mt-2 px-1") : null}
 
       {/* The drawer variant keeps its always-open controls row; the inline
           composer carries these inside the agent popover instead. This row is
@@ -28114,6 +28133,7 @@ export function AgentModelPicker<K extends AgentKind>({
   const [open, setOpen] = useState(false);
   const [showLocked, setShowLocked] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) setShowLocked(false);
   }, [open]);
@@ -28187,7 +28207,7 @@ export function AgentModelPicker<K extends AgentKind>({
           }
         }}
         className={cn(
-          "flex h-7 shrink-0 items-center gap-2 rounded-lg px-2 text-left text-[13px] outline-none transition-colors duration-100 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring sm:w-full",
+          "flex h-7 shrink-0 items-center gap-2 rounded-lg px-2 text-left text-[13px] outline-none transition-colors duration-100 motion-reduce:transition-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-foreground/30 sm:w-full",
           selected
             ? "bg-background font-medium text-foreground shadow-2xs ring-1 ring-border/70"
             : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
@@ -28245,7 +28265,15 @@ export function AgentModelPicker<K extends AgentKind>({
           className="isolate z-[170] outline-none"
         >
           <Popover.Popup
-            initialFocus={showModels && modelListSearchable(models) ? inputRef : true}
+            ref={popupRef}
+            // Zonder zoekveld viel de focus bij een muisklik op de eerste agent
+            // ("Claude") en kreeg die een ring terwijl een andere agent gekozen
+            // was. Alleen het toetsenbord begint nog op de eerste knop.
+            initialFocus={
+              showModels && modelListSearchable(models)
+                ? inputRef
+                : (openType) => (openType === "keyboard" ? true : popupRef.current)
+            }
             className={cn(
               "flex max-h-[min(var(--available-height),520px)] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl ring-1 ring-foreground/5 outline-none",
               twoPane ? "w-[min(520px,calc(100vw-1rem))]" : showAgents && !showModels ? "w-60" : "w-80",
