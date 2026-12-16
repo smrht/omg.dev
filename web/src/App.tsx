@@ -118,6 +118,16 @@ import { groupNodesByProject, type ProjectGroup } from "./lib/session-groups";
 import { pathnameToSessionId, sessionToPath } from "./lib/app-search";
 import { DaybreakProgramSelect, SessionDaybreakSubmenu } from "./components/session-daybreak-control";
 import { DaybreakMatrix } from "./components/daybreak-matrix";
+import { CyberPresetPills } from "./components/cyber-preset-pills";
+import {
+  MYTHOS_AGENT,
+  ModelRowTagContext,
+  daybreakPreset,
+  isCyberLaunch,
+  isMythosModel,
+  mythosModel,
+  sortGptNewestFirst,
+} from "./lib/cyber-presets";
 import {
   cyberAccessProgramsFor,
   daybreakLabel,
@@ -1495,7 +1505,7 @@ type SlashSkillState = {
 
 // Same order as the server's CLAUDE_MODELS (agent-catalog.ts): newest release
 // first, with the Sonnet 5.5 pin until the `sonnet` alias lands on it.
-const CLAUDE_MODELS = ["claude-sonnet-5-5", "opus", "fable", "sonnet", "haiku"];
+const CLAUDE_MODELS = ["claude-sonnet-5-5", "opus", "fable", "sonnet", "haiku", "claude-mythos-5-2"];
 const CODEX_MODELS = [
   "gpt-6.1-sol",
   "gpt-6-astra",
@@ -25068,11 +25078,76 @@ export function NewSessionDialog({
     }
   }, [open, defaultUser, users]);
 
-  const models = catalog.models[agent] ?? AGENT_MODELS[agent];
+  const rawModels = catalog.models[agent] ?? AGENT_MODELS[agent];
+  // Codex levert zijn lijst in eigen volgorde aan (6, 5.6, dan pas 6.3 en
+  // 6.2); de kiezer toont de nieuwste versie bovenaan.
+  const models = useMemo(
+    () => (agent === "codex-aisdk" || agent === "codex" ? sortGptNewestFirst(rawModels) : rawModels),
+    [agent, rawModels],
+  );
   const thinkingLevels = useAgentThinkingLevels(agent, model);
   // Live Daybreak vocabulary for the current backend + model; empty unless
   // codex-aisdk offers a nonstandard program for exactly this model.
   const daybreakPrograms = cyberAccessProgramsFor(catalog, agent, model);
+  // Snelknoppen Daybreak en Mythos. Aan/uit is afgeleid van wat de composer nu
+  // gekozen heeft, dus een modelwissel of het reset-effect hieronder zet de
+  // knop vanzelf uit. Geen knop voor wat de catalogus nu niet aanbiedt.
+  const daybreakTarget = useMemo(() => daybreakPreset(catalog, { agent, model }), [catalog, agent, model]);
+  const mythosTarget = useMemo(() => mythosModel(catalog), [catalog]);
+  const agentOffered = (key: AgentKind) => visibleAgentOptions.some((option) => option.key === key);
+  const daybreakActive = agent === "codex-aisdk" && isNonstandardProgram(daybreakProgram ?? "");
+  const mythosActive = agent === MYTHOS_AGENT && isMythosModel(model);
+  const pickPreset = (key: AgentKind, nextModel: string) => {
+    if (key !== agent) {
+      desiredAgentRef.current = key;
+      setAgent(key);
+      if (key === "aisdk") setClaudeAccountId("");
+    }
+    setModel(nextModel);
+    feedback.tap();
+  };
+  const ordinaryClaudeModel = () => {
+    const ordinary = (catalog.models[MYTHOS_AGENT] ?? []).filter((item) => !isMythosModel(item));
+    const preferred = preferredModelFor(MYTHOS_AGENT);
+    return ordinary.includes(preferred) ? preferred : (ordinary[0] ?? defaultModelFor(MYTHOS_AGENT));
+  };
+  const cyberPills = (flat: boolean, className?: string) => (
+    <CyberPresetPills
+      flat={flat}
+      className={className}
+      disabled={launching}
+      daybreak={
+        daybreakTarget && agentOffered("codex-aisdk")
+          ? {
+              modelLabel: omgModelLabel(daybreakTarget.model),
+              active: daybreakActive,
+              onToggle: () => {
+                if (daybreakActive) {
+                  setDaybreakProgram(null);
+                  feedback.tap();
+                  return;
+                }
+                pickPreset("codex-aisdk", daybreakTarget.model);
+                setDaybreakProgram(daybreakTarget.program);
+              },
+            }
+          : null
+      }
+      mythos={
+        mythosTarget && agentOffered(MYTHOS_AGENT)
+          ? {
+              modelLabel: omgModelLabel(mythosTarget),
+              active: mythosActive,
+              onToggle: () => pickPreset(MYTHOS_AGENT, mythosActive ? ordinaryClaudeModel() : mythosTarget),
+            }
+          : null
+      }
+    />
+  );
+  const modelRowTag = useCallback(
+    (item: string) => (offersDaybreak(cyberAccessProgramsFor(catalog, agent, item)) ? "Daybreak" : undefined),
+    [catalog, agent],
+  );
   const { favorites: favoriteModels, toggle: toggleFavorite } = useModelFavorites(agent, models, model);
   // Hidden by the box (or the viewer's role) means off. A saved "on" in
   // localStorage must not launch fast mode through a pill nobody can see.
@@ -25398,16 +25473,19 @@ export function NewSessionDialog({
     // moment) must never become the new saved choice: that is how a single bad
     // roster read used to pin a device to an agent nobody selected. The box
     // copy is what carries the choice to their next device.
-    if (launchAgent === desiredAgentRef.current) {
+    // Een start via de Daybreak- of Mythos-knop is een uitstapje: die wordt
+    // niet de onthouden agent of het onthouden model voor de volgende chat.
+    const cyberLaunch = isCyberLaunch(launchModel, launchDaybreak);
+    if (!cyberLaunch && launchAgent === desiredAgentRef.current) {
       localStorage.setItem("lfg_v2_agent", launchAgent);
       persistSetting({ lastAgent: launchAgent, lastModel: launchModel });
     }
     // A no-project chat has no folder to remember. Writing "" here would erase
     // the folder the next ordinary session is supposed to open in.
     if (!unassigned) localStorage.setItem("lfg_v2_repo", selectedRepo);
-    localStorage.setItem(`lfg_model_${launchAgent}`, launchModel);
+    if (!cyberLaunch) localStorage.setItem(`lfg_model_${launchAgent}`, launchModel);
     if (thinkingLevels.length) localStorage.setItem("lfg_thinking_level", launchThinkingLevel);
-    if (launchAgent === "claude") localStorage.setItem("lfg_model", launchModel);
+    if (!cyberLaunch && launchAgent === "claude") localStorage.setItem("lfg_model", launchModel);
     if (launchUser) localStorage.setItem("lfg_user", launchUser);
     // Keep both composer variants mounted while the session boots so the
     // creating overlay can acknowledge the submit immediately. Release the
@@ -25739,6 +25817,8 @@ export function NewSessionDialog({
           flat={variant === "inline"}
         />
       ) : null}
+
+      {cyberPills(variant === "inline")}
 
 
       {variant !== "stage" && !projectScoped && (
@@ -26090,7 +26170,7 @@ export function NewSessionDialog({
     />
   );
   const formBody = (
-    <>
+    <ModelRowTagContext.Provider value={modelRowTag}>
     <form
       onSubmit={submit}
       {...files.dropZoneProps}
@@ -26130,6 +26210,9 @@ export function NewSessionDialog({
           onStart={(starterPrompt) => submit(undefined, starterPrompt)}
         />
       ) : null}
+      {/* De inline composer (telefoon) bewaart zijn bediening in de agent-kaart;
+          de twee snelknoppen staan daarom hier, direct boven het veld. */}
+      {variant === "inline" ? cyberPills(false, "mb-2 px-1") : null}
       <div
         className={cn(
           "lfg-gfield relative",
@@ -26405,7 +26488,7 @@ export function NewSessionDialog({
       />
     </form>
     {files.annotator}
-    </>
+    </ModelRowTagContext.Provider>
   );
 
   // Mobile home screen: render the shared composer as a real bottom flex child
@@ -27754,6 +27837,7 @@ export function ModelOptionList({
   favorites?: readonly string[];
   onToggleFavorite?: (model: string) => void;
 }) {
+  const tagFor = useContext(ModelRowTagContext);
   const [query, setQuery] = useState("");
   const trimmedQuery = query.trim().toLowerCase();
   const filtered = useMemo(() => {
@@ -27808,6 +27892,7 @@ export function ModelOptionList({
   const renderRow = (item: string) => {
     const selected = value === item;
     const hosted = parseOmgModel(item);
+    const rowTag = tagFor?.(item);
     const display = pickerModelDisplay(item);
     const label = hosted ? hosted.label : display.label || omgModelLabel(item);
     const providerTag = !hosted && showProviderBadge ? display.provider : undefined;
@@ -27840,6 +27925,11 @@ export function ModelOptionList({
           />
         ) : null}
         <span className="min-w-0 flex-1 truncate">{label}</span>
+        {rowTag ? (
+          <span className="shrink-0 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+            {rowTag}
+          </span>
+        ) : null}
         {providerTag ? (
           <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
             {providerTag}

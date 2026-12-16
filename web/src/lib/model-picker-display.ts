@@ -143,5 +143,5 @@ export function pickerAgentLabel(label: string, hasMultipleClaudeAccounts = fals
 }
 
 export function pickerThinkingLabel(label: string): string {
-  return ({ Low: "Laag", Medium: "Normaal", High: "Hoog", Xhigh: "Extra hoog", Max: "Max", Minimal: "Minimaal", None: "Uit" } as Record<string, string>)[label] ?? label;
+  return ({ Low: "Laag", Medium: "Normaal", High: "Hoog", Xhigh: "Extra", Max: "Max", Minimal: "Minimaal", None: "Uit" } as Record<string, string>)[label] ?? label;
 }

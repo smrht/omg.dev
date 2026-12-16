@@ -3,7 +3,7 @@ import { CLAUDE_MODELS, AISDK_MODELS, sortClaudeModelsByRelease } from "./agent-
 
 test("Claude pickers list the newest release first", () => {
   // Agentbox: Haiku 5.5 and Sonnet 5.5 pins plus the opus/fable aliases, newest first.
-  expect(CLAUDE_MODELS).toEqual(["fable", "claude-haiku-5-5", "claude-sonnet-5-5", "opus"]);
+  expect(CLAUDE_MODELS).toEqual(["fable", "claude-haiku-5-5", "claude-sonnet-5-5", "opus", "claude-mythos-5-2"]);
   expect(AISDK_MODELS).toEqual(CLAUDE_MODELS);
 });
 

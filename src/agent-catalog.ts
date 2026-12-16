@@ -108,6 +108,11 @@ export const CLAUDE_MODELS: string[] = sortClaudeModelsByRelease([
   "opus",
   "fable",
   "claude-haiku-5-5",
+  // Mythos 5.2 via het Cyber Verification Program (Defense Access, 16-12-2026).
+  // Gemeten met `claude -p --model claude-mythos-5-2`: modelUsage meldt het id
+  // zelf. Geen alias: `--model mythos` geeft een fout. Zonder releasedatum
+  // blijft de rij onderaan staan.
+  "claude-mythos-5-2",
 ]);
 export const CODEX_MODELS: string[] = [
   "gpt-6.1-sol",

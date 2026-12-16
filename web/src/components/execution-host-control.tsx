@@ -20,6 +20,15 @@ export type ExecutionHostOption = {
   note?: string;
 };
 
+/**
+ * De reden blijft volledig leesbaar, behalve de rauwe probe-uitvoer tussen
+ * haakjes ("runtime-probe faalde: ssh command exited 127"): die staat alleen
+ * nog in de tooltip.
+ */
+function readableHostNote(note: string | undefined): string {
+  return (note ?? "").replace(/\s*\(runtime-probe[^)]*\)\s*$/i, "").trim();
+}
+
 export function ExecutionHostChoice({
   label = "Uitvoeren op",
   options,
@@ -110,8 +119,8 @@ export function ExecutionHostChoice({
           )}
         >
           {blockedNotes.map((option) => (
-            <span key={option.id} className="block break-words">
-              {option.label}: {option.note}
+            <span key={option.id} className="block break-words" title={option.note}>
+              {option.label}: {readableHostNote(option.note)}
             </span>
           ))}
         </p>

@@ -120,7 +120,7 @@ export const CLAUDE_ALIAS_LABELS: Record<string, string> = {
  */
 export function claudeModelLabel(id: string | null | undefined): string | null {
   if (!id) return null;
-  const match = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d+)(?:[-.](\d{1,2}))?)?(?:-\d{8})?$/.exec(id.trim().toLowerCase());
+  const match = /^(?:claude-)?(opus|sonnet|haiku|fable|mythos)(?:-(\d+)(?:[-.](\d{1,2}))?)?(?:-\d{8})?$/.exec(id.trim().toLowerCase());
   if (!match) return null;
   const family = caseToken(match[1]!);
   const version = match[2] ? (match[3] ? `${match[2]}.${match[3]}` : match[2]) : "";
