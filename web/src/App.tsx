@@ -117,9 +117,11 @@ import { ChatStarterRow } from "./components/chat-starter-row";
 import { groupNodesByProject, type ProjectGroup } from "./lib/session-groups";
 import { pathnameToSessionId, sessionToPath } from "./lib/app-search";
 import { DaybreakProgramSelect, SessionDaybreakSubmenu } from "./components/session-daybreak-control";
+import { DaybreakMatrix } from "./components/daybreak-matrix";
 import {
   cyberAccessProgramsFor,
   daybreakLabel,
+  isNonstandardProgram,
   offersDaybreak,
   parseCyberAccessProgram,
   resolveLaunchProgram,
@@ -18043,8 +18045,16 @@ function SessionChatBody({
     </Button>
   );
 
+  // Daybreak aan in deze chat = groen terminalscherm met regen erachter. Alleen
+  // wat de sessierij zelf meldt telt; "Automatisch" en "Uit" blijven gewoon.
+  const daybreakOn = isNonstandardProgram(session.cyberAccessProgram ?? "");
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      className={cn("flex min-h-0 flex-1 flex-col", daybreakOn && "daybreak-screen dark")}
+      data-daybreak={daybreakOn ? session.cyberAccessProgram : undefined}
+    >
+      {daybreakOn ? <DaybreakMatrix /> : null}
       <StaleCapabilitiesBanner session={session} />
       <PausedBanner
         session={session}
