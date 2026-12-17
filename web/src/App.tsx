@@ -1414,6 +1414,16 @@ function pressureChatNames(chats: PressureChat[]): string {
   return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
 }
 
+// Title of the warning toast for a local memory stall. Short on purpose: the
+// toast is a one-line pill and hides its description.
+function pressureToastTitle(chats: PressureChat[]): string {
+  if (chats.length !== 1) return `${chats.length} chats are at their memory limit`;
+  const c = chats[0]!;
+  const name = c.title ?? c.unit.replace(/\.service$/, "");
+  const short = name.length > 30 ? `${name.slice(0, 29).trimEnd()}…` : name;
+  return `"${short}" is at its memory limit`;
+}
+
 type MetricSample = {
   t: number;
   cpuPct: number;
@@ -5847,7 +5857,8 @@ function useResourceWarnings(): void {
         fire(
           "psiMem",
           pm >= 10 ? 1 : 0,
-          "One chat is at its memory limit",
+          // The toast shows its title only, so the chat name has to be in it.
+          pressureToastTitle(pmLocal),
           `${pressureChatNames(pmLocal)} is slowed down at its own limit. The host has free memory.`,
         );
       } else {
