@@ -1396,8 +1396,23 @@ type ServerStats = {
     memory: { some10: number; full10: number } | null;
     io: { some10: number; full10: number } | null;
   };
+  // Agentbox: chats the resource governor holds responsible for the memory
+  // pressure (one process stuck at its own chat limit), or null.
+  pressureAttribution?: {
+    memory: { scope: "sessions"; sessions: PressureChat[] } | null;
+  };
   history?: MetricSample[];
 };
+
+type PressureChat = { unit: string; title: string | null; sessionId: string | null };
+
+// "Chat title" for the chats behind a local memory stall; the unit name when
+// the chat is no longer in the list.
+function pressureChatNames(chats: PressureChat[]): string {
+  const names = chats.map((c) => (c.title ? `"${c.title}"` : c.unit.replace(/\.service$/, "")));
+  if (names.length <= 2) return names.join(" and ");
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+}
 
 type MetricSample = {
   t: number;
@@ -5825,12 +5840,24 @@ function useResourceWarnings(): void {
 
       // Pressure first — it leads the usage numbers.
       const pm = s.pressure?.memory?.some10 ?? 0;
-      fire(
-        "psiMem",
-        pm >= 30 ? 2 : pm >= 10 ? 1 : 0,
-        pm >= 30 ? "Memory pressure high" : "Memory pressure rising",
-        `Tasks stalled ${pm.toFixed(1)}% of the time waiting for memory.`,
-      );
+      // A stall the governor pins on one chat is that chat's problem, not the
+      // host's: name the chat and keep it a warning, however high the number.
+      const pmLocal = s.pressureAttribution?.memory?.sessions ?? null;
+      if (pmLocal && pmLocal.length > 0) {
+        fire(
+          "psiMem",
+          pm >= 10 ? 1 : 0,
+          "One chat is at its memory limit",
+          `${pressureChatNames(pmLocal)} is slowed down at its own limit. The host has free memory.`,
+        );
+      } else {
+        fire(
+          "psiMem",
+          pm >= 30 ? 2 : pm >= 10 ? 1 : 0,
+          pm >= 30 ? "Memory pressure high" : "Memory pressure rising",
+          `Tasks stalled ${pm.toFixed(1)}% of the time waiting for memory.`,
+        );
+      }
 
       const pio = s.pressure?.io?.some10 ?? 0;
       fire(
@@ -30668,6 +30695,8 @@ function ServerPerformancePanel({ stats }: { stats: ServerStats | null }) {
   const psiCpu = psi?.cpu?.some10 ?? 0;
   const psiIo = psi?.io?.some10 ?? 0;
   const hasPsi = !!psi && (psi.memory != null || psi.cpu != null || psi.io != null);
+  const memLocal = stats?.pressureAttribution?.memory?.sessions ?? null;
+  const memIsLocal = !!memLocal && memLocal.length > 0;
 
   return (
     <>
@@ -30725,9 +30754,11 @@ function ServerPerformancePanel({ stats }: { stats: ServerStats | null }) {
               icon={<MemoryStick className="size-4" />}
               label="Memory pressure"
               value={`${psiMem.toFixed(1)}%`}
-              sub="time tasks stalled waiting for memory"
+              sub={memIsLocal
+                ? `at its own limit: ${pressureChatNames(memLocal)}. Host memory is free.`
+                : "time tasks stalled waiting for memory"}
               values={hist.map((h) => h.psiMem ?? 0)}
-              tone={toneFor(psiMem, 10, 30)}
+              tone={memIsLocal ? (psiMem >= 10 ? "warn" : "ok") : toneFor(psiMem, 10, 30)}
               format={(v) => `${v.toFixed(1)}%`}
             />
             <MetricCard

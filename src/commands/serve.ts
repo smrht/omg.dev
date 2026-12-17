@@ -1,3 +1,4 @@
+import { readMemoryPressureAttribution } from "../agentbox-pressure-attribution.ts";
 import { subsessionCreationKey, resolveSubsessionParent } from "../subsession-policy.ts";
 import { resolveSubagentParentTarget } from "../auto/active-sessions.ts";
 import { agentboxWebConfig, isSamBox } from "../agentbox-profile.ts";
@@ -1262,6 +1263,9 @@ async function serverStats() {
     cpu: { cores: cpus().length, load1, load5, load15 },
     network: { rxBps: latest?.rxBps ?? 0, txBps: latest?.txBps ?? 0 },
     pressure,
+    // Agentbox: which chats the governor holds responsible for the memory
+    // pressure, or null. The reading above stays the raw host value.
+    pressureAttribution: { memory: readMemoryPressureAttribution(sessions) },
     history,
   };
 }
